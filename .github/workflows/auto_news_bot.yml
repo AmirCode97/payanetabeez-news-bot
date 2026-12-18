@@ -1,0 +1,90 @@
+name: Automated Blogger News Bot (Every 6 Hours)
+
+on:
+  schedule:
+    # Runs every 6 hours at minute 0 (00:00, 06:00, 12:00, 18:00 UTC)
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (scrape and optimize without posting to Blogger)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: blogger-news-bot
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Stage 1 — Scrape latest news & optimize images
+        env:
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID || '5408196013254130594' }}
+          BLOGGER_BLOG_URL: https://payanetabeez.blogspot.com
+          IMAGE_HOST_MODE: github
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_BRANCH: ${{ github.ref_name }}
+        run: python -m src.main --mode prepare
+
+      - name: Stage 2 — Commit & push optimized images so CDN URLs are live immediately
+        if: ${{ inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -d media ] && [ -n "$(git status --porcelain media/)" ]; then
+            git add media/
+            git commit -m "chore(media): add optimized news images"
+            git push
+          else
+            echo "No new optimized images to commit."
+          fi
+
+      - name: Stage 3 — Publish new articles to Blogger API
+        env:
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID || '5408196013254130594' }}
+          BLOGGER_BLOG_URL: https://payanetabeez.blogspot.com
+          BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
+          BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
+          BLOGGER_REFRESH_TOKEN: ${{ secrets.BLOGGER_REFRESH_TOKEN }}
+          PUBLISH_DELAY_SECONDS: "6"
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: python -m src.main --mode publish
+
+      - name: Stage 4 — Commit & push published state (deduplication log)
+        if: ${{ inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f data/published.json ] && [ -n "$(git status --porcelain data/published.json)" ]; then
+            git add data/published.json
+            git commit -m "chore(state): update published news index"
+            git push
+          else
+            echo "No new published state changes."
+          fi
