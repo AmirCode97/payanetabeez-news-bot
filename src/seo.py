@@ -1,7 +1,7 @@
 import re
 from typing import List
 from src.models import ScrapedArticle
-from src.scrapers.sanitizer import clean_whitespace, normalize_persian_key
+from src.scrapers.sanitizer import clean_whitespace, is_blocked_tag, normalize_persian_key
 
 # English stopwords stripped when compacting source slugs
 EN_STOPWORDS = {
@@ -271,7 +271,7 @@ def build_blogger_labels(article: ScrapedArticle) -> List[str]:
     for tag in candidates:
         clean = clean_whitespace(tag).replace(",", " ").replace("،", " ").strip(" .#\u200c")
         key = normalize_persian_key(clean)
-        if not clean or not key or key in seen:
+        if not clean or not key or key in seen or is_blocked_tag(clean):
             continue
         if len(labels) >= 6:
             break

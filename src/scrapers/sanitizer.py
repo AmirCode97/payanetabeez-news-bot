@@ -85,6 +85,18 @@ def find_meta(soup: BeautifulSoup, prop_or_name: str) -> str:
     return ""
 
 
+# Substrings that must NEVER appear in post labels / related tags
+BLOCKED_TAG_SUBSTRINGS = (
+    "اطلاعات",
+    "اداره اطلاعات",
+)
+
+
+def is_blocked_tag(tag: str) -> bool:
+    norm = normalize_persian_key(tag)
+    return any(normalize_persian_key(b) in norm for b in BLOCKED_TAG_SUBSTRINGS)
+
+
 def clean_tags(raw_tags: Iterable[str], section_label: str, ignore_list: Optional[set] = None, max_tags: int = 5) -> List[str]:
     """Deduplicate and sanitize Persian tags while respecting Blogger label limits."""
     ignore = {normalize_persian_key(x) for x in (ignore_list or set())}
@@ -95,6 +107,8 @@ def clean_tags(raw_tags: Iterable[str], section_label: str, ignore_list: Optiona
     for raw in raw_tags:
         tag = clean_whitespace(raw).strip("،,؛;.#:\u200c ")
         if not tag or len(tag) < 2 or len(tag) > 45:
+            continue
+        if is_blocked_tag(tag):
             continue
         # Blogger forbids comma inside a single label
         tag = tag.replace(",", " ").replace("،", " ").strip()
